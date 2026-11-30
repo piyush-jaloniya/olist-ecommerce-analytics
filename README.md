@@ -34,12 +34,21 @@ Validated SQLite star schema
 
 ## Dashboard previews
 
+### Web dashboard
+
 ![Web dashboard with delivered revenue, order KPIs, and monthly trends](docs/screenshots/web-overview.jpg)
+
+### Power BI Executive Overview
 
 ![Power BI Executive Overview with headline KPIs and revenue trends](docs/screenshots/powerbi-overview.png)
 
-See the other Power BI pages for [Products & Categories](docs/screenshots/powerbi-products.png)
-and [Customers & Delivery](docs/screenshots/powerbi-customers.png).
+### Power BI Products & Categories
+
+![Power BI category revenue rankings, Pareto chart, and freight burden](docs/screenshots/powerbi-products.png)
+
+### Power BI Customers & Delivery
+
+![Power BI repeat buyers, cohort returns, delivery performance, and payment mix](docs/screenshots/powerbi-customers.png)
 
 ## Setup
 
