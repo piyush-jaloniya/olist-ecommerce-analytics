@@ -10,10 +10,9 @@ from etl.extract import extract_tables
 from etl.analyze import run_analysis
 from etl.dashboard import export_dashboard_data
 from etl.export import export_star_tables
-from etl.load import load_tables
+from etl.load import load_tables, recovered_staging
 from etl.model import build_star
 from etl.profile_data import main as profile_data
-from etl.reconcile import reconcile_tables
 from etl.transform import transform_tables
 from etl.validate import validate_tables
 
@@ -31,19 +30,21 @@ def main() -> None:
         profile_data()
     elif args.stage == "etl":
         project_root = Path(__file__).resolve().parent
-        extracted = extract_tables(project_root / "data" / "raw")
+        processed = project_root / "data" / "processed"
+        with recovered_staging(processed):
+            extracted = extract_tables(project_root / "data" / "raw")
         transformed = transform_tables(extracted)
         validate_tables(transformed)
-        database_path = load_tables(transformed, project_root / "data" / "processed")
-        reconcile_tables(extracted, transformed, database_path)
+        load_tables(transformed, processed, raw_tables=extracted)
     elif args.stage == "model":
         project_root = Path(__file__).resolve().parent
         processed = project_root / "data" / "processed"
-        build_star(
-            processed / "olist_staging.sqlite",
-            processed / "olist_star.sqlite",
-            project_root / "sql",
-        )
+        with recovered_staging(processed):
+            build_star(
+                processed / "olist_staging.sqlite",
+                processed / "olist_star.sqlite",
+                project_root / "sql",
+            )
     elif args.stage == "analyze":
         project_root = Path(__file__).resolve().parent
         run_analysis(

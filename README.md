@@ -16,7 +16,7 @@ Validated SQLite star schema
       |
       +--> SQL analysis CSVs
       +--> Interactive HTML/CSS/JavaScript dashboard
-      `--> Power BI handoff package
+      `--> Power BI Desktop report
 ```
 
 ## What is included
@@ -30,12 +30,23 @@ Validated SQLite star schema
   - Overview
   - Products & categories
   - Customers & delivery
-- Power BI model, DAX measures, build guide, and validation checklist for the later Power BI phase.
+- Power BI Desktop report with three pages and a reproducible model and DAX handoff.
+
+## Dashboard previews
+
+![Web dashboard with delivered revenue, order KPIs, and monthly trends](docs/screenshots/web-overview.jpg)
+
+![Power BI Executive Overview with headline KPIs and revenue trends](docs/screenshots/powerbi-overview.png)
+
+See the other Power BI pages for [Products & Categories](docs/screenshots/powerbi-products.png)
+and [Customers & Delivery](docs/screenshots/powerbi-customers.png).
 
 ## Setup
 
-Use Python 3.11.9 and place the nine Olist Kaggle CSV files in `data/raw/`. The raw files,
-processed databases, and generated Power BI exports are intentionally gitignored.
+Use Python 3.11.9 and place the nine CSV files from the [Brazilian E-Commerce Public Dataset by
+Olist](https://www.kaggle.com/olistbr/brazilian-ecommerce) in `data/raw/`. Olist publishes the
+dataset under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). The raw
+files, processed databases, and generated Power BI exports are local files.
 
 ```powershell
 python -m venv .venv
@@ -53,23 +64,49 @@ python run_pipeline.py analyze
 python run_pipeline.py dashboard
 ```
 
-The stages are intentionally separate. `model` atomically replaces the star database only after
-its reconciliation checks pass. `analyze` and `dashboard` open the star database read-only.
+The `etl` stage builds and reconciles staging outputs before publishing them. If a file replacement
+fails during publication, it restores the previous files. If the process stops before publication
+finishes, the next `etl` or `model` run restores the previous staging state before continuing.
+The `model` stage atomically replaces the star database only after its reconciliation checks pass.
+`analyze` and `dashboard` open the star database read-only.
 
 ## Run the dashboard
 
 After running the `dashboard` stage, serve the `frontend` directory over HTTP:
 
 ```powershell
-python -m http.server 8000 --directory frontend
+python -m http.server 8000 --bind 127.0.0.1 --directory frontend
 ```
 
-Open <http://localhost:8000>. Browser `file://` loading is not supported because the dashboard
-fetches generated JSON files.
+Open <http://127.0.0.1:8000/>. If the address times out, try
+`python -m http.server 8765 --bind ::1 --directory frontend` and open <http://[::1]:8765/>.
+The dashboard loads the generated JSON over HTTP.
 
 Chart.js is vendored in `frontend/js/vendor/`, so the dashboard works offline once the
 repository is downloaded. The data files in `frontend/data/` are generated from the same
-validated SQL definitions used by the analysis CSVs and the future Power BI report.
+validated SQL definitions used by the analysis CSVs and the Power BI report.
+
+## Open the Power BI report
+
+If you have a local copy of `powerbi/olist_dashboard.pbix`, open it in Power BI Desktop on
+Windows. The saved report opens on Executive Overview and includes its imported data.
+To recreate it from the portfolio repo, follow the
+[build guide](powerbi/BUILD_GUIDE.md) and [DAX measures](powerbi/measures.dax).
+
+To regenerate the data for a refresh, run these commands from the repository root:
+
+```powershell
+python run_pipeline.py etl
+python run_pipeline.py model
+python run_pipeline.py analyze
+python run_pipeline.py export
+```
+
+The export stage writes seven model CSVs under `data/processed/powerbi/`. The analyze stage
+writes the cohort CSV under `docs/analysis/`. In Desktop, choose **Home → Transform data ▼ →
+Edit parameters** and set `RepositoryRoot` to the folder containing `run_pipeline.py`. This
+one setting locates all eight CSVs. Apply the change and refresh. See the
+[build guide](powerbi/BUILD_GUIDE.md) and [validation results](powerbi/VALIDATION.md).
 
 ## Verified headline findings
 
@@ -90,14 +127,15 @@ library:
 python -m unittest discover -s tests -v
 ```
 
-The tests cover dashboard export row counts, verified headline totals, field-for-field parity
-with the analysis CSVs, read-only repeatability, and missing-database failure handling.
+The tests cover dashboard export row counts, headline totals, parity with the analysis CSVs,
+missing-database handling, item-price and freight validation, and recovery from a failed staging
+refresh. Only the two dashboard integration tests require a local star database.
 
 ## Project documentation
 
 - `docs/README.md` — dashboard usage
 - `docs/data_quality_report.md` — raw-data profiling
 - `docs/star_schema.md` — model grain, columns, and ER diagram
-- `powerbi/BUILD_GUIDE.md` — later Power BI implementation
+- `powerbi/BUILD_GUIDE.md` — Power BI refresh and rebuild instructions
 - `powerbi/VALIDATION.md` — Power BI reconciliation checklist
 - `CLAUDE.md` — detailed project context and verified status

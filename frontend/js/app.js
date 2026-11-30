@@ -36,6 +36,7 @@ const currency = new Intl.NumberFormat("en-US", {
 });
 const number = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const oneDecimal = new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 });
+const twoDecimals = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
 
 function value(row, key) {
@@ -46,28 +47,35 @@ function formatCurrency(input) {
   return currency.format(value({ input }, "input"));
 }
 
-function filterAndLimit(rows, search, limit, textFields) {
-  const normalizedSearch = search.trim().toLowerCase();
-  const filtered = normalizedSearch
-    ? rows.filter((row) => textFields.some((field) =>
-      String(row[field] ?? "").toLowerCase().includes(normalizedSearch)))
-    : rows;
-  return limit === "all" ? filtered : filtered.slice(0, Number(limit));
+function searchRows(rows, search, textFields) {
+  const normalize = (input) => displayName(input).toLowerCase().trim().replace(/\s+/g, " ");
+  const query = normalize(search);
+  return query ? rows.filter((row) => textFields.some((field) =>
+    normalize(row[field]).includes(query))) : rows;
 }
 
-function sortRows(rows, key, direction = "desc") {
+function limitRows(rows, limit) {
+  return limit === "all" ? rows : rows.slice(0, Number(limit));
+}
+
+function sortRows(rows, key) {
   return [...rows].sort((left, right) => {
-    const difference = Number(right[key] ?? 0) - Number(left[key] ?? 0);
-    return direction === "asc" ? -difference : difference;
+    if (left[key] == null) return right[key] == null ? 0 : 1;
+    if (right[key] == null) return -1;
+    return right[key] - left[key];
   });
 }
 
 function formatPercent(input) {
-  return `${oneDecimal.format(value({ input }, "input"))}%`;
+  return input == null ? "—" : `${oneDecimal.format(input)}%`;
 }
 
 function formatNumber(input) {
   return number.format(value({ input }, "input"));
+}
+
+function formatPrecisePercent(input) {
+  return `${twoDecimals.format(input)}%`;
 }
 
 function displayName(input) {
@@ -134,9 +142,56 @@ function baseChartOptions() {
   };
 }
 
-function createChart(id, config) {
+function createChart(id, config, rowHeading, ...formatters) {
   const canvas = document.getElementById(id);
   if (!canvas) return;
+  const card = canvas.closest(".chart-card");
+  const heading = card.querySelector("h3");
+  heading.id = `${id}-title`;
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-labelledby", heading.id);
+
+  let table = card.querySelector(".chart-data table");
+  if (!table) {
+    const details = document.createElement("details");
+    details.className = "chart-data";
+    const summary = document.createElement("summary");
+    summary.textContent = "View chart data";
+    summary.setAttribute("aria-label", `View chart data for ${heading.textContent}`);
+    const scrollArea = document.createElement("div");
+    scrollArea.className = "chart-data-scroll";
+    scrollArea.tabIndex = 0;
+    scrollArea.setAttribute("role", "region");
+    scrollArea.setAttribute("aria-labelledby", heading.id);
+    table = document.createElement("table");
+    table.setAttribute("aria-labelledby", heading.id);
+    scrollArea.append(table);
+    details.append(summary, scrollArea);
+    card.append(details);
+  }
+
+  const { labels, datasets } = config.data;
+  table.replaceChildren();
+  const header = table.createTHead().insertRow();
+  for (const text of [rowHeading, ...datasets.map((dataset) => dataset.label)]) {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = text;
+    header.append(cell);
+  }
+  const body = table.createTBody();
+  labels.forEach((label, index) => {
+    const row = body.insertRow();
+    const cell = document.createElement("th");
+    cell.scope = "row";
+    cell.textContent = label;
+    row.append(cell);
+    datasets.forEach((dataset, series) => {
+      const input = dataset.data[index];
+      row.insertCell().textContent = input == null ? "Not available" : formatters[series](input);
+    });
+  });
+
   state.charts[id] = new Chart(canvas, config);
 }
 
@@ -197,27 +252,41 @@ function updateOverview() {
         },
       },
     },
-  });
+  }, "Purchase month", formatCurrency, formatNumber);
 
+  const yoyRows = state.data.yoy;
+  const latestYoy = yoyRows[yoyRows.length - 1];
+  setText("yoy-summary", `Orders placed ${formatPercent(latestYoy.orders_growth_pct)} growth · Delivered revenue ${formatPercent(latestYoy.revenue_growth_pct)} growth`);
   createChart("yoy-chart", {
     type: "bar",
     data: {
-      labels: state.data.yoy.map((row) => row.year),
+      labels: yoyRows.map((row) => row.year),
       datasets: [
         {
           label: "Delivered revenue",
-          data: state.data.yoy.map((row) => value(row, "delivered_revenue")),
+          data: yoyRows.map((row) => value(row, "delivered_revenue")),
           backgroundColor: ["#b9cdfd", "#2864dc"],
           borderRadius: 6,
+          order: 1,
           yAxisID: "revenue",
         },
         {
-          label: "Revenue growth",
+          label: "Delivered revenue growth",
           type: "line",
-          data: state.data.yoy.map((row) => row.revenue_growth_pct),
+          data: yoyRows.map((row) => row.revenue_growth_pct),
           borderColor: "#f0a202",
           pointBackgroundColor: "#f0a202",
-          tension: 0.25,
+          pointRadius: 5,
+          yAxisID: "growth",
+        },
+        {
+          label: "Orders placed growth",
+          type: "line",
+          data: yoyRows.map((row) => row.orders_growth_pct),
+          borderColor: "#159570",
+          pointBackgroundColor: "#159570",
+          pointStyle: "rectRot",
+          pointRadius: 5,
           yAxisID: "growth",
         },
       ],
@@ -232,12 +301,19 @@ function updateOverview() {
         },
         growth: {
           position: "right",
+          min: 0,
           grid: { drawOnChartArea: false },
           ticks: { color: "#667085", callback: (input) => formatPercent(input) },
         },
       },
+      plugins: {
+        ...baseChartOptions().plugins,
+        tooltip: { ...baseChartOptions().plugins.tooltip, callbacks: {
+          label: ({ dataset, raw }) => `${dataset.label}: ${dataset.yAxisID === "growth" ? formatPercent(raw) : formatCurrency(raw)}`,
+        } },
+      },
     },
-  });
+  }, "Year", formatCurrency, formatPercent, formatPercent);
 
   const paymentRows = state.data.payment_mix.filter((row) => row.section_order === 1);
   createChart("payment-chart", {
@@ -245,6 +321,7 @@ function updateOverview() {
     data: {
       labels: paymentRows.map((row) => displayName(row.payment_group)),
       datasets: [{
+        label: "Payment value",
         data: paymentRows.map((row) => value(row, "payment_value")),
         backgroundColor: ["#2864dc", "#159570", "#f0a202", "#8d5be8", "#98a2b3"],
         borderWidth: 0,
@@ -258,7 +335,20 @@ function updateOverview() {
         tooltip: { callbacks: { label: (context) => `${context.label}: ${formatCurrency(context.raw)}` } },
       },
     },
-  });
+  }, "Payment type", formatCurrency);
+
+  const paymentTable = document.getElementById("payment-detail-table");
+  paymentTable.replaceChildren();
+  state.data.payment_mix.forEach((row) => appendRow(paymentTable, [
+    row.section,
+    displayName(row.payment_group),
+    formatNumber(row.orders),
+    formatNumber(row.payments),
+    `${twoDecimals.format(row.pct_of_payments)}%`,
+    formatCurrency(row.payment_value),
+    `${twoDecimals.format(row.pct_of_value)}%`,
+    formatCurrency(row.avg_payment_value),
+  ]));
 
   const delayRows = state.data.delivery_delay.filter((row) => value(row, "bucket_order") <= 5);
   createChart("delay-chart", {
@@ -279,7 +369,7 @@ function updateOverview() {
         y: { min: 0, max: 5, ticks: { stepSize: 1, color: "#667085" }, grid: { color: "#edf0f5" } },
       },
     },
-  });
+  }, "Delivery timing", twoDecimals.format);
 
   renderCategoryTable("overview-category-table", filteredCategories().slice(0, 10));
   setText(
@@ -292,7 +382,7 @@ function updateProducts() {
   const categories = filteredCategories();
   const allCategories = state.data.categories;
   const topCategory = allCategories[0];
-  const topTenShare = allCategories.slice(0, 10).reduce((sum, row) => sum + value(row, "revenue_share_pct"), 0);
+  const topTenShare = allCategories.slice(0, 10).at(-1).cumulative_share_pct;
   const freightRows = state.data.category_freight.filter((row) => value(row, "meets_min_volume") === 1);
   const highestFreight = [...freightRows].sort((a, b) => value(b, "freight_pct_of_price") - value(a, "freight_pct_of_price"))[0];
   const selected = categories[0] || topCategory;
@@ -304,7 +394,7 @@ function updateProducts() {
   setText("freight-detail", `${formatPercent(highestFreight.freight_pct_of_price)} of item price`);
   setText("category-count-kpi", formatNumber(allCategories.length));
 
-  const categoryRows = (state.category === "all" ? allCategories.slice(0, 15) : [selected]);
+  const categoryRows = allCategories.slice(0, 15);
   createChart("category-chart", {
     type: "bar",
     data: {
@@ -315,12 +405,13 @@ function updateProducts() {
           data: categoryRows.map((row) => value(row, "revenue")),
           backgroundColor: "#2864dc",
           borderRadius: 5,
+          order: 1,
           yAxisID: "revenue",
         },
         {
           label: "Cumulative share",
           type: "line",
-          data: categoryRows.map((row) => value(row, "cumulative_share_pct")),
+          data: categoryRows.map((row) => row.cumulative_share_pct),
           borderColor: "#f0a202",
           pointBackgroundColor: "#f0a202",
           tension: 0.25,
@@ -330,13 +421,19 @@ function updateProducts() {
     },
     options: {
       ...baseChartOptions(),
-      indexAxis: "y",
       scales: {
-        revenue: { position: "bottom", grid: { color: "#edf0f5" }, ticks: { color: "#667085", callback: (input) => formatCurrency(input) } },
-        share: { position: "top", grid: { drawOnChartArea: false }, min: 0, max: 100, ticks: { color: "#667085", callback: (input) => formatPercent(input) } },
+        x: { type: "category", grid: { display: false }, ticks: { color: "#667085", maxRotation: 45 } },
+        revenue: { axis: "y", position: "left", beginAtZero: true, grid: { color: "#edf0f5" }, ticks: { color: "#667085", callback: (input) => `R$${compact.format(input)}` } },
+        share: { axis: "y", position: "right", grid: { drawOnChartArea: false }, min: 0, max: 100, ticks: { color: "#667085", callback: (input) => formatPercent(input) } },
+      },
+      plugins: {
+        ...baseChartOptions().plugins,
+        tooltip: { ...baseChartOptions().plugins.tooltip, callbacks: {
+          label: ({ dataset, raw }) => `${dataset.label}: ${dataset.yAxisID === "share" ? `${twoDecimals.format(raw)}%` : formatCurrency(raw)}`,
+        } },
       },
     },
-  });
+  }, "Category", formatCurrency, formatPrecisePercent);
 
   const freightChartRows = [...freightRows]
     .sort((a, b) => value(b, "freight_pct_of_price") - value(a, "freight_pct_of_price"))
@@ -360,7 +457,7 @@ function updateProducts() {
         x: { min: 0, grid: { color: "#edf0f5" }, ticks: { color: "#667085", callback: (input) => formatPercent(input) } },
       },
     },
-  });
+  }, "Category", formatPercent);
 
   createChart("selected-category-chart", {
     type: "bar",
@@ -380,19 +477,14 @@ function updateProducts() {
         y: { grid: { color: "#edf0f5" }, ticks: { color: "#667085", callback: (input) => formatCurrency(input) } },
       },
     },
-  });
+  }, "Metric", formatCurrency);
 
-  const searchedCategories = filterAndLimit(
-    state.category === "all" ? allCategories : [selected],
-    state.categorySearch,
-    state.categoryLimit,
-    ["category"],
-  );
-  const tableRows = state.category === "all" ? searchedCategories : [selected];
-  renderCategoryTable("products-category-table", tableRows);
+  const matches = searchRows(categories, state.categorySearch, ["category"]);
+  const tableRows = limitRows(matches, state.categoryLimit);
+  renderCategoryTable("products-category-table", tableRows, true);
   setText(
     "products-category-summary",
-    state.category === "all" ? "Top 20 categories · select a category for detail" : `Filtered to ${displayName(state.category)}`,
+    matches.length ? `Showing ${tableRows.length} of ${matches.length} ${matches.length === 1 ? "category" : "categories"}` : "No matching categories",
   );
 }
 
@@ -428,7 +520,7 @@ function updateCustomers() {
         y: { grid: { color: "#edf0f5" }, ticks: { color: "#667085", callback: (input) => compact.format(input) } },
       },
     },
-  });
+  }, "Orders per person", formatNumber);
 
   const cohortRows = state.data.cohort.filter((row) => row.cohort_month !== "ALL COHORTS");
   createChart("cohort-chart", {
@@ -448,7 +540,7 @@ function updateCustomers() {
         y: { min: 0, grid: { color: "#edf0f5" }, ticks: { color: "#667085", callback: (input) => formatPercent(input) } },
       },
     },
-  });
+  }, "First-order month", formatPrecisePercent, formatPrecisePercent, formatPrecisePercent);
 
   const stateChartRows = qualifiedStates.slice(0, 10);
   createChart("state-chart", {
@@ -470,7 +562,7 @@ function updateCustomers() {
         x: { min: 0, grid: { color: "#edf0f5" }, ticks: { color: "#667085", callback: (input) => formatPercent(input) } },
       },
     },
-  });
+  }, "Customer state", formatPercent);
 
   const delayRows = state.data.delivery_delay.filter((row) => value(row, "bucket_order") <= 5);
   createChart("customer-delay-chart", {
@@ -491,27 +583,19 @@ function updateCustomers() {
         y: { min: 0, max: 5, ticks: { stepSize: 1, color: "#667085" }, grid: { color: "#edf0f5" } },
       },
     },
-  });
+  }, "Delivery timing", twoDecimals.format);
 
-  const filteredStates = filterAndLimit(
-    sortRows(qualifiedStates, state.stateSort === "orders"
-      ? "delivered_orders"
-      : state.stateSort === "revenue" ? "revenue_share_pct" : "late_rate_pct"),
-    state.stateSearch,
-    state.stateLimit,
-    ["customer_state"],
-  );
-  const qualifiedSellers = state.data.sellers.filter((row) => value(row, "meets_min_volume") === 1);
-  const filteredSellers = filterAndLimit(
-    sortRows(qualifiedSellers, state.sellerSort === "orders"
-      ? "delivered_orders"
-      : state.sellerSort === "review" ? "avg_review_score" : "late_rate_pct"),
-    state.sellerSearch,
-    state.sellerLimit,
-    ["seller_id", "seller_state"],
-  );
-  renderStateTable(filteredStates);
-  renderSellerTable(filteredSellers);
+  const stateMatches = searchRows(state.data.states, state.stateSearch, ["customer_state"]);
+  const sellerMatches = searchRows(state.data.sellers, state.sellerSearch, ["seller_id", "seller_state"]);
+  // The SQL exports already sort by late rate with qualified groups first.
+  const stateSortColumns = { rate: "late_rate_pct", orders: "delivered_orders", revenue: "revenue_share_pct" };
+  const sellerSortColumns = { rate: "late_rate_pct", orders: "delivered_orders", review: "avg_review_score" };
+  const filteredStates = state.stateSort === "late" ? stateMatches
+    : sortRows(stateMatches, stateSortColumns[state.stateSort]);
+  const filteredSellers = state.sellerSort === "late" ? sellerMatches
+    : sortRows(sellerMatches, sellerSortColumns[state.sellerSort]);
+  renderStateTable(limitRows(filteredStates, state.stateLimit));
+  renderSellerTable(limitRows(filteredSellers, state.sellerLimit));
 }
 
 function appendRow(table, cells) {
@@ -524,7 +608,7 @@ function appendRow(table, cells) {
   table.appendChild(row);
 }
 
-function renderCategoryTable(id, rows) {
+function renderCategoryTable(id, rows, showOrders = false) {
   const table = document.getElementById(id);
   table.replaceChildren();
   rows.forEach((row) => {
@@ -532,6 +616,7 @@ function renderCategoryTable(id, rows) {
       row.revenue_rank,
       displayName(row.category),
       formatNumber(row.items_sold),
+      ...(showOrders ? [formatNumber(row.orders)] : []),
       formatCurrency(row.revenue),
       formatPercent(row.revenue_share_pct),
       formatPercent(value(row, "revenue") ? (value(row, "freight") / value(row, "revenue")) * 100 : 0),
@@ -548,8 +633,8 @@ function renderStateTable(rows) {
       row.customer_state,
       formatNumber(row.delivered_orders),
       formatPercent(row.late_rate_pct),
-      `${value(row, "avg_delay_days").toFixed(1)} days`,
-      value(row, "avg_review_score").toFixed(2),
+      row.avg_delay_days == null ? "—" : `${row.avg_delay_days.toFixed(1)} days`,
+      row.avg_review_score == null ? "—" : row.avg_review_score.toFixed(2),
       formatPercent(row.revenue_share_pct),
     ]);
   });
@@ -565,7 +650,7 @@ function renderSellerTable(rows) {
       row.seller_state,
       formatNumber(row.delivered_orders),
       formatPercent(row.late_rate_pct),
-      value(row, "avg_review_score").toFixed(2),
+      row.avg_review_score == null ? "—" : row.avg_review_score.toFixed(2),
     ]);
   });
 }
@@ -589,17 +674,18 @@ function renderCurrentView() {
   if (state.view === "overview") updateOverview();
   if (state.view === "products") updateProducts();
   if (state.view === "customers") updateCustomers();
-  setText(
-    "status",
-    `${state.view === "overview" ? "Overview" : state.view === "products" ? "Products & categories" : "Customers & delivery"} · ` +
-      `${state.year === "all" ? "all trend years" : state.year}` +
-      `${state.category === "all" ? "" : ` · ${displayName(state.category)}`}`,
-  );
+  const onOverview = state.view === "overview";
+  const onCustomers = state.view === "customers";
+  document.getElementById("year-filter").disabled = !onOverview;
+  document.getElementById("category-filter").disabled = onCustomers;
+  const trendWindow = { all: "Jan 2017–Aug 2018", "2017": "Jan–Dec 2017", "2018": "Jan–Aug 2018" };
+  const viewName = onOverview ? "Overview" : onCustomers ? "Customers & delivery" : "Products & categories";
+  const categoryScope = !onCustomers && state.category !== "all" ? ` · Category detail: ${displayName(state.category)}` : "";
+  const dateScope = onOverview && state.year !== "all" ? ` · Trend selection: ${trendWindow[state.year]}` : " · Full analysis window";
+  setText("status", `${viewName}${dateScope}${categoryScope}`);
   setText(
     "scope-note",
-    state.view === "overview"
-      ? "All delivered orders · trend charts use 2017-01 to 2018-08"
-      : "All delivered orders · full analysis window",
+    onOverview ? `Purchase-month trend: ${trendWindow[state.year]}` : "All delivered orders · full analysis window",
   );
 }
 
@@ -643,10 +729,10 @@ function bindEvents() {
     state.categoryLimit = "20";
     state.stateSearch = "";
     state.stateSort = "late";
-    state.    stateLimit = "10";
+    state.stateLimit = "10";
     state.sellerSearch = "";
     state.sellerSort = "late";
-    state.    sellerLimit = "10";
+    state.sellerLimit = "10";
     document.getElementById("year-filter").value = "all";
     document.getElementById("category-filter").value = "all";
     document.getElementById("category-search").value = "";

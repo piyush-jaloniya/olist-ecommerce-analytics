@@ -1,8 +1,9 @@
 # Dashboard validation checklist
 
-Every number below comes from the verified SQL analysis (`docs/analysis/*.csv`) or from an independent
-recomputation from the raw Kaggle files. Build a hidden page called **Validation** in Power BI with
-the cards and tables described here, work through the checks in order, and tick each one.
+The expected values below come from the checked-in SQL analysis, read-only queries on the star
+database, or independent checks against the raw Kaggle files. Use the existing **Validation** page
+for temporary cards and tables, work through the checks in order, and record the Desktop results.
+Hide that page after sign-off.
 
 Rules: clear all slicers and filters unless a check says otherwise. Money must match to the cent,
 percentages to the decimals shown. Fix the first mismatch before looking at later ones, because
@@ -55,11 +56,18 @@ Spot checks:
 |---|---|---|---|---|---|---|
 | 2017-01 | 800 | 750 | 111,798.36 | 15,684.01 | 149.06 | blank |
 | 2017-02 | 1,780 | 1,653 | 234,223.40 | 37,015.92 | 141.70 | 109.5% |
+| 2017-03 | 2,682 | 2,546 | 359,198.85 | 55,132.10 | 141.08 | 53.4% |
 | 2017-11 | 7,544 | 7,289 | 987,765.37 | 165,598.83 | 135.51 | 52.4% |
 | 2018-03 | 7,211 | 7,003 | 953,356.25 | 167,241.99 | 136.14 | 15.4% |
 | 2018-08 | 6,512 | 6,351 | 838,576.64 | 146,915.00 | 132.04 | -3.4% |
 
-2017-01 must show a blank growth (it is the first month of the trend window).
+January 2017 must show blank growth. Restrict the dates to February 1–15, 2017. Delivered
+revenue must show **R$151,547.82** and MoM growth must stay blank because the month is partial.
+Then clear the test filter.
+
+On Overview, change the trend slicer to January–August 2018. The monthly visuals should
+respond while the all-period cards remain at **96,478 delivered orders** and **R$13,221,498.11**.
+Clear the slicer and confirm the monthly visuals still cover exactly January 2017–August 2018.
 
 ## V03. Year over year (card visuals; set the date slicer to 2018-01-01 .. 2018-08-31)
 
@@ -72,7 +80,10 @@ Spot checks:
 | Orders Same Period LY | 22,968 |
 | Orders YoY % | 135.1% |
 
-Source: query 02. Clear the slicer afterwards.
+Source: query 02. On Overview, confirm both fixed YoY cards keep the values above when the
+trend slicer changes. In the monthly table, September 2017 must show blank YoY because its
+prior-year month was a launch month. A partial selection such as January 1–15, 2018 must also
+show blank YoY. Clear the test filters afterwards.
 
 ## V04. Revenue by delivery month (table: dim_date[year_month], visual filter 2017-01 to 2018-08)
 
@@ -102,6 +113,10 @@ columns, `04_category_freight_burden.csv`. Spot checks:
 |---|---|---|---|
 | christmas_supplies | 150 | 36.5% | 36.5% (rank 1 among categories with 100+ items) |
 | home_comfort_2 | 30 | 54.0% | blank (fewer than 100 items) |
+
+On the Top 20 Pareto visual, confirm the last category is `small_appliances` and cumulative
+share ends at **84.06%** of all category revenue. The [Revenue Share %] rows in an unfiltered
+category table should sum to 100% before display rounding.
 
 ## V06. States (table: dim_customer[state]; clear all filters)
 
@@ -140,6 +155,10 @@ are correct (the SQL shows 2.71 because SQLite rounds the binary value).
 
 Source: query 10. There is no row for payment type 'unknown' because no delivered order uses it.
 
+Set a state slicer to **SP**. Credit-card value must be **R$4,507,165.14** and its share must
+be **78.11%** of the state's **R$5,770,266.19** in delivered payments. Clear the state slicer
+afterwards. This check catches a denominator that discards customer filters.
+
 ## V09. Credit card installments (table: fact_order_payments[installment_group], filter payment_type = credit_card)
 
 | Group | Payments Count | Payments Share % | Payment Value Share % |
@@ -150,7 +169,10 @@ Source: query 10. There is no row for payment type 'unknown' because no delivere
 | 7-10 installments | 11,467 | 11.38% | 24.60% |
 | 11+ installments | 329 | 0.33% | 0.77% |
 
-Shares are of ALL delivered payments, not of credit card payments only.
+Shares use all delivered payments within the current date and customer scope. The credit-card
+filter limits the installment chart's numerator. On the report page, click a payment type and
+then an installment group. The separate **Orders Paid With 2+ Payment Types** card must remain
+at **2,182** with date and customer filters cleared.
 
 ## V10. Repeat buyers and return rates
 
@@ -159,21 +181,50 @@ Shares are of ALL delivered payments, not of credit card payments only.
 | [Buyers] | 93,358 |
 | [Repeat Buyers] | 2,801 |
 | [Repeat Rate %] | 3.00% |
-| return_rate_30d_pct (cohort_month = ALL COHORTS, Maximum) | 0.63 |
-| return_rate_90d_pct | 1.28 |
-| return_rate_180d_pct | 1.96 |
+| [Return Within 30 Days %] | 0.63% |
+| [Return Within 90 Days %] | 1.28% |
+| [Return Within 180 Days %] | 1.96% |
 
-The return rates come straight from the verified SQL query 07 (imported as a table); they are not
-recomputed in DAX.
+The DAX measures use the pooled SQL result for first purchases from January 2017 through August
+2018. On the Validation page, apply a state or date filter and confirm the cohort cards keep the
+values above while the buyer counts change.
 
 ## V11. A filter test (proves the grain logic)
 
-Select state SP in a slicer. Expected: [Delivered Orders] = 40,501 and [Late Rate %] = 4.5%. Then
-select the category health_beauty as well: [Item Revenue] must drop below 13,221,498.11 and
-[Delivered Orders] must NOT change when you change the category (category filters reach only the
-item table). If [Delivered Orders] changes with the category, a relationship direction is wrong.
+Select state **SP** in a slicer. Expect **40,501** delivered orders and a **4.5%** late rate.
+Then select `health_beauty` in a category slicer. [Item Revenue] must show **R$453,916.48**,
+while [Delivered Orders] stays at **40,501** and [Late Rate %] stays at **4.5%**. Clear both
+slicers afterwards. These results check that category filters reach item measures and state
+filters reach both order and item measures.
 
 ## Sign-off
 
-When V01 to V11 all pass, the dashboard agrees with the verified SQL analysis. Record the date and
-your Power BI Desktop version here, and tell Claude, so `CLAUDE.md` can be updated.
+On November 30, 2026, Power BI Desktop 2.160.1151.0 (64-bit) ran **Query 2** from the reopened
+`olist_dashboard.pbix`. All 999 numerical comparisons passed across V01–V11. **Query 1**
+also passed its 20 targeted checks and reported 44 saved measures.
+
+| Check | Comparisons | Failures |
+|---|---:|---:|
+| V01 | 24 | 0 |
+| V02 | 122 | 0 |
+| V03 | 8 | 0 |
+| V04 | 41 | 0 |
+| V05 | 520 | 0 |
+| V06 | 216 | 0 |
+| V07 | 20 | 0 |
+| V08 | 20 | 0 |
+| V09 | 17 | 0 |
+| V10 | 8 | 0 |
+| V11 | 3 | 0 |
+
+Desktop rendered all three pages after reopening. Moving the Overview date slicer changed the
+monthly visuals and preserved the all-period and fixed comparison cards. Narrowing the product
+date range updated the category table and all three rankings. Selecting a payment method or an
+installment group preserved the mixed-payment count at 2,182. The saved report
+opens on Executive Overview with the trend window set to January 2017–August 2018, the product
+date slicer set to all dates, and the Validation page hidden.
+
+The portable source setup was also verified in Desktop. One `RepositoryRoot` value pointed the
+report to all eight CSVs in a second folder with the same relative layout. Both saved DAX
+queries passed after refresh from that folder and again in the reopened PBIX saved with the
+current checkout as its default.

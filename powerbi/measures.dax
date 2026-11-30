@@ -2,11 +2,12 @@
 // Olist Power BI: calculated columns and measures
 // Project: olist-analytics-pipeline (Phase 5)
 //
-// HOW TO USE: follow powerbi/BUILD_GUIDE.md. Create the 5 calculated columns of PART 1
-// (Table tools > New column), then the measures of PART 2 (Home > New measure). Every
-// measure below belongs in a table called _Measures (see the guide).
-// Each definition is "Name = expression"; type only the part after the first "=" into the
-// formula bar when Power BI already asks for the name, or paste the whole line.
+// HOW TO USE: follow powerbi/BUILD_GUIDE.md. In the existing PBIX, update the affected
+// measures in their current home table. For a rebuild, create the 5 calculated columns
+// in Part 1, then create the measures in Part 2 in the _Measures table.
+// Each block is a model formula of the form Name = expression. Use one block at a time
+// in the model formula bar. DAX Query View uses DEFINE MEASURE with a table-qualified
+// name and an EVALUATE query, as illustrated in BUILD_GUIDE.md.
 //
 // DEFINITIONS (identical to the SQL analysis in sql/analysis and docs/analysis):
 //   - Delivered orders only (is_delivered = 1). Revenue = sum of item price; freight is
@@ -102,30 +103,62 @@ CALCULATE ( SUM ( fact_orders[items_freight_total] ), fact_orders[is_delivered] 
 // Format: decimal number, 2 decimals
 Avg Order Value = DIVIDE ( [Delivered Revenue], [Delivered Orders] )
 
+// Full previous calendar month. This helper only produces a value for the complete
+// months compared by query 01, starting with February 2017.
 // Format: decimal number, 2 decimals, thousands separator
 Revenue Prev Month =
-CALCULATE ( [Delivered Revenue], DATEADD ( dim_date[full_date], -1, MONTH ) )
+IF (
+    HASONEVALUE ( dim_date[year_month] ) && NOT ISBLANK ( MIN ( dim_date[full_date] ) ),
+    VAR CurrentMonthEnd = EOMONTH ( MIN ( dim_date[full_date] ), 0 )
+    VAR PriorMonthEnd = EOMONTH ( CurrentMonthEnd, -1 )
+    VAR PriorMonthStart = EOMONTH ( CurrentMonthEnd, -2 ) + 1
+    RETURN
+        IF (
+            CurrentMonthEnd >= DATE ( 2017, 2, 28 )
+            && CurrentMonthEnd <= DATE ( 2018, 8, 31 )
+            && COUNTROWS ( VALUES ( dim_date[full_date] ) ) = DAY ( CurrentMonthEnd ),
+            CALCULATE (
+                [Delivered Revenue],
+                FILTER (
+                    ALL ( dim_date ),
+                    dim_date[full_date] >= PriorMonthStart && dim_date[full_date] <= PriorMonthEnd
+                )
+            )
+        )
+)
 
 // Month-over-month growth, shown only for a single month after 2017-01 (the first month of
 // the trend window, so 2017-01 is blank, as in query 01).
 // Format: percentage, 1 decimal
 Revenue MoM % =
-IF (
-    HASONEVALUE ( dim_date[year_month] )
-        && MIN ( dim_date[full_date] ) > DATE ( 2017, 1, 31 ),
-    DIVIDE ( [Delivered Revenue] - [Revenue Prev Month], [Revenue Prev Month] ),
-    BLANK ()
-)
+VAR PriorRevenue = [Revenue Prev Month]
+RETURN DIVIDE ( [Delivered Revenue] - PriorRevenue, PriorRevenue )
 
 // Format: decimal number, 2 decimals, thousands separator
 Revenue Same Period LY =
 CALCULATE ( [Delivered Revenue], SAMEPERIODLASTYEAR ( dim_date[full_date] ) )
 
-// Year-over-year growth for the dates in the current filter (for query 02, set the date
-// slicer to 2018-01-01 .. 2018-08-31).
+// Hide in Report view. Only contiguous, complete months with comparable prior-year
+// coverage are allowed. Query 02 compares January–August 2018 with the same months in 2017.
+YoY Window Is Comparable =
+VAR SelectedStart = MIN ( dim_date[full_date] )
+VAR SelectedEnd = MAX ( dim_date[full_date] )
+RETURN
+    IF (
+        SelectedStart >= DATE ( 2018, 1, 1 ) && SelectedEnd <= DATE ( 2018, 8, 31 ),
+        DAY ( SelectedStart ) = 1
+            && SelectedEnd = EOMONTH ( SelectedEnd, 0 )
+            && COUNTROWS ( VALUES ( dim_date[full_date] ) ) = DATEDIFF ( SelectedStart, SelectedEnd, DAY ) + 1,
+        FALSE ()
+    )
+
 // Format: percentage, 1 decimal
 Revenue YoY % =
-DIVIDE ( [Delivered Revenue] - [Revenue Same Period LY], [Revenue Same Period LY] )
+IF (
+    [YoY Window Is Comparable],
+    VAR PriorRevenue = [Revenue Same Period LY]
+    RETURN DIVIDE ( [Delivered Revenue] - PriorRevenue, PriorRevenue )
+)
 
 // Format: whole number, thousands separator
 Orders Same Period LY =
@@ -133,7 +166,11 @@ CALCULATE ( [Orders Placed], SAMEPERIODLASTYEAR ( dim_date[full_date] ) )
 
 // Format: percentage, 1 decimal
 Orders YoY % =
-DIVIDE ( [Orders Placed] - [Orders Same Period LY], [Orders Same Period LY] )
+IF (
+    [YoY Window Is Comparable],
+    VAR PriorOrders = [Orders Same Period LY]
+    RETURN DIVIDE ( [Orders Placed] - PriorOrders, PriorOrders )
+)
 
 // Delivered revenue by the month the order ARRIVED, not the month it was placed. It uses the
 // inactive relationship fact_orders[delivered_date_key] -> dim_date[date_key].
@@ -164,6 +201,13 @@ Late Rate % = DIVIDE ( [Late Orders], [Orders With Delay] )
 // Format: percentage, 1 decimal
 Late Rate % Min 300 Orders =
 IF ( [Delivered Orders] >= 300, [Late Rate %], BLANK () )
+
+// Hidden report helper. Ranks eligible states within the current date scope.
+State Late Rate Rank =
+IF (
+    NOT ISBLANK ( [Late Rate % Min 300 Orders] ),
+    RANKX ( ALL ( dim_customer[state] ), [Late Rate % Min 300 Orders], , DESC, SKIP )
+)
 
 // Whole days from the estimated date; negative = early.
 // Format: decimal number, 1 decimal
@@ -228,6 +272,35 @@ COUNTROWS (
 // Format: percentage, 2 decimals
 Repeat Rate % = DIVIDE ( [Repeat Buyers], [Buyers] )
 
+// Fixed cohort benchmarks from query 07. The source stores percentage points.
+// Format all three as percentage, 2 decimals.
+Return Within 30 Days % =
+DIVIDE (
+    CALCULATE (
+        MAX ( '07_cohort_retention'[return_rate_30d_pct] ),
+        FILTER ( ALL ( '07_cohort_retention' ), '07_cohort_retention'[cohort_month] = "ALL COHORTS" )
+    ),
+    100
+)
+
+Return Within 90 Days % =
+DIVIDE (
+    CALCULATE (
+        MAX ( '07_cohort_retention'[return_rate_90d_pct] ),
+        FILTER ( ALL ( '07_cohort_retention' ), '07_cohort_retention'[cohort_month] = "ALL COHORTS" )
+    ),
+    100
+)
+
+Return Within 180 Days % =
+DIVIDE (
+    CALCULATE (
+        MAX ( '07_cohort_retention'[return_rate_180d_pct] ),
+        FILTER ( ALL ( '07_cohort_retention' ), '07_cohort_retention'[cohort_month] = "ALL COHORTS" )
+    ),
+    100
+)
+
 
 // ======== D. Products and categories (item grain, fact_order_items) ==============
 
@@ -251,6 +324,13 @@ Freight % of Price = DIVIDE ( [Item Freight], [Item Revenue] )
 // Format: percentage, 1 decimal
 Freight % of Price Min 100 Items =
 IF ( [Items Sold] >= 100, [Freight % of Price], BLANK () )
+
+// Hidden report helper. Ranks eligible categories within the current date scope.
+Freight Burden Rank =
+IF (
+    NOT ISBLANK ( [Freight % of Price Min 100 Items] ),
+    RANKX ( ALL ( dim_product[category_name_english] ), [Freight % of Price Min 100 Items], , DESC, SKIP )
+)
 
 // Share of revenue within the current date/customer filters (all categories = 100%).
 // Format: percentage, 2 decimals
@@ -303,17 +383,37 @@ CALCULATE ( SUM ( fact_order_payments[payment_value] ), fact_orders[is_delivered
 // Format: decimal number, 2 decimals
 Avg Payment Value = DIVIDE ( [Payment Value], [Payments Count] )
 
-// Share of ALL delivered payments (every payment type and installment group = 100%), as in
-// query 10.
+// Share of all delivered payments within the current date and customer filters.
+// Clear payment grouping and its sort column to preserve the denominator in both visuals.
 // Format: percentage, 2 decimals
 Payments Share % =
-DIVIDE ( [Payments Count], CALCULATE ( [Payments Count], ALL ( fact_order_payments ) ) )
+DIVIDE (
+    [Payments Count],
+    CALCULATE (
+        [Payments Count],
+        REMOVEFILTERS (
+            fact_order_payments[payment_type],
+            fact_order_payments[installment_group],
+            fact_order_payments[installment_group_order]
+        )
+    )
+)
 
 // Format: percentage, 2 decimals
 Payment Value Share % =
-DIVIDE ( [Payment Value], CALCULATE ( [Payment Value], ALL ( fact_order_payments ) ) )
+DIVIDE (
+    [Payment Value],
+    CALCULATE (
+        [Payment Value],
+        REMOVEFILTERS (
+            fact_order_payments[payment_type],
+            fact_order_payments[installment_group],
+            fact_order_payments[installment_group_order]
+        )
+    )
+)
 
-// Delivered orders that used 2 or more different payment types.
+// Delivered orders that used 2+ payment types, using all methods on each order.
 // Format: whole number, thousands separator
 Orders Paid With 2+ Payment Types =
 CALCULATE (
@@ -326,5 +426,10 @@ CALCULATE (
             [n_types] >= 2
         )
     ),
-    fact_orders[is_delivered] = 1
+    fact_orders[is_delivered] = 1,
+    REMOVEFILTERS (
+        fact_order_payments[payment_type],
+        fact_order_payments[installment_group],
+        fact_order_payments[installment_group_order]
+    )
 )

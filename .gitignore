@@ -5,6 +5,7 @@ __pycache__/
 data/processed/
 *.db
 *.sqlite
+powerbi/*.pbix
 
 # Raw Kaggle data is local-only and must not be committed.
 data/raw/

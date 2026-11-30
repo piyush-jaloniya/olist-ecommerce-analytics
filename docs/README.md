@@ -25,12 +25,14 @@ Open `http://localhost:8000` in a browser. The dashboard has three views:
 - **Customers & delivery:** repeat-order distribution, cohort retention, state delivery
   performance, seller delivery performance, and review score by delivery timing.
 
-The year and category controls are interactive. The year filter changes trend metrics;
-the category filter narrows product/category detail only. Product, state, and seller tables
-also support search, sorting, and row limits. A generated timestamp is shown in the header.
+The year filter changes the Overview trend and related metrics. The category filter narrows
+category detail. Use **View chart data** below any chart to read its values in a table. The
+category, state, and seller tables support search and row limits. The state and seller tables
+can sort by late rate across all groups or list groups with enough orders to earn a rank first.
+A generated timestamp is shown in the header.
 All displayed datasets are generated from the read-only star database and reuse the ten
 validated SQL analysis queries, so the frontend remains consistent with the analysis CSVs
-and future Power BI model. `frontend/data/metadata.json` records the static export contract
+and Power BI model. `frontend/data/metadata.json` records the static export contract
 and row counts.
 
 Chart.js is vendored in `frontend/js/vendor/`, so the static dashboard does not require

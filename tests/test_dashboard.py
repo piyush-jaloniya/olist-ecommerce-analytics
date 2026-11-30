@@ -15,11 +15,7 @@ ANALYSIS_PATH = ROOT / "docs" / "analysis"
 
 
 class DashboardExportTests(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        if not STAR_PATH.exists():
-            raise unittest.SkipTest("Run `python run_pipeline.py model` before dashboard tests.")
-
+    @unittest.skipUnless(STAR_PATH.exists(), "Run `python run_pipeline.py model` before dashboard integration tests.")
     def test_export_matches_verified_totals_and_row_counts(self) -> None:
         with tempfile.TemporaryDirectory() as temporary_directory:
             output_dir = Path(temporary_directory)
@@ -52,6 +48,7 @@ class DashboardExportTests(unittest.TestCase):
             self.assertEqual(11, metadata["dataset_count"])
             self.assertEqual(20, metadata["datasets"]["monthly"]["rows"])
 
+    @unittest.skipUnless(STAR_PATH.exists(), "Run `python run_pipeline.py model` before dashboard integration tests.")
     def test_analysis_json_matches_analysis_csvs(self) -> None:
         mapping = {
             "monthly": "01_monthly_revenue_orders.csv",
@@ -79,12 +76,12 @@ class DashboardExportTests(unittest.TestCase):
                 self.assertEqual(csv_rows, normalized_json, name)
 
     def test_missing_database_fails_clearly(self) -> None:
-        with self.assertRaisesRegex(FileNotFoundError, "Run `python run_pipeline.py model` first"):
-            export_dashboard_data(
-                ROOT / "data" / "processed" / "missing.sqlite",
-                ROOT / "frontend" / "data",
-                ROOT / "sql" / "analysis",
-            )
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            root = Path(temporary_directory)
+            output_dir = root / "output"
+            with self.assertRaisesRegex(FileNotFoundError, "Run `python run_pipeline.py model` first"):
+                export_dashboard_data(root / "missing.sqlite", output_dir)
+            self.assertFalse(output_dir.exists())
 
 
 if __name__ == "__main__":

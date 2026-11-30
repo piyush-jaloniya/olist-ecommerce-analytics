@@ -140,15 +140,19 @@ def validate_tables(tables: dict[str, pd.DataFrame]) -> None:
         )
 
     items = tables["order_items"]
-    invalid_prices = int((items["price"] <= 0).sum())
+    prices = items["price"]
+    invalid_prices = int((prices.isna() | (prices <= 0) | (prices == float("inf"))).sum())
     if invalid_prices:
         raise ValidationError(
-            f"order_items.price contains {invalid_prices} values that are not greater than 0"
+            f"order_items.price contains {invalid_prices} missing or invalid values. "
+            "Prices must be finite and greater than 0."
         )
-    invalid_freight = int((items["freight_value"] < 0).sum())
+    freight = items["freight_value"]
+    invalid_freight = int((freight.isna() | (freight < 0) | (freight == float("inf"))).sum())
     if invalid_freight:
         raise ValidationError(
-            f"order_items.freight_value contains {invalid_freight} negative values"
+            f"order_items.freight_value contains {invalid_freight} missing or invalid values. "
+            "Freight values must be finite and non-negative."
         )
 
     relationships = [
