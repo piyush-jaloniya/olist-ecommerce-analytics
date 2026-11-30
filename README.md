@@ -147,4 +147,4 @@ refresh. Only the two dashboard integration tests require a local star database.
 - `docs/star_schema.md` — model grain, columns, and ER diagram
 - `powerbi/BUILD_GUIDE.md` — Power BI refresh and rebuild instructions
 - `powerbi/VALIDATION.md` — Power BI reconciliation checklist
-- `CLAUDE.md` — detailed project context and verified status
+- [AGENTS.md](AGENTS.md) and [CLAUDE.md](CLAUDE.md) — project context and verified status

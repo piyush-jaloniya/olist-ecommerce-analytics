@@ -37,7 +37,7 @@ explaining why. Stop at phase boundaries and wait for owner approval.
     -> sql/analysis/NN_*.sql (read-only) -> docs/analysis/NN_*.csv            (stage: analyze)
     -> Power BI exports/DAX/dashboard
     -> frontend/data/*.json -> HTML/CSS/JavaScript dashboard
-Stages: python run_pipeline.py profile | etl | model | analyze | dashboard. The model stage builds the star
+Stages: python run_pipeline.py profile | etl | model | analyze | export | dashboard. The model stage builds the star
 database into a temporary file (olist_star.sqlite.tmp) with the staging database attached
 read-only, runs the reconciliation checks, and only then atomically replaces olist_star.sqlite. A
 failed build leaves the previous star database untouched and removes the temporary file. The
@@ -90,22 +90,25 @@ docs/analysis/NN_name.csv (UTF-8, LF line endings, empty cell = NULL).
     data/raw/                 local Kaggle CSVs (gitignored)
     data/processed/           cleaned CSVs, olist_staging.sqlite, olist_star.sqlite (gitignored)
     etl/__init__.py, profile_data.py, extract.py, transform.py, validate.py, reconcile.py,
-        load.py, model.py, reconcile_star.py, analyze.py, dashboard.py
+        load.py, model.py, reconcile_star.py, analyze.py, export.py, dashboard.py
     frontend/index.html, frontend/css/styles.css, frontend/js/app.js, frontend/data/*.json
     sql/schema.sql, sql/load_star.sql, sql/analysis/01_*.sql ... 10_*.sql
     docs/data_quality_report.md, docs/star_schema.md, docs/README.md, docs/analysis/01_*.csv ... 10_*.csv
-    run_pipeline.py, requirements.txt, .gitignore, CLAUDE.md
-Planned: powerbi/, root README.md
+    run_pipeline.py, requirements.txt, .gitignore, CLAUDE.md, AGENTS.md
+    powerbi/                     DAX, build guide, validation and locally saved Desktop report
+    docs/screenshots/            published dashboard previews
+    README.md                    project setup, findings and dashboard usage
 
 ## Roadmap and status
 | Phase | Scope | Status |
+| --- | --- | --- |
 | 1 | Intake, profiling, data-quality report | Verified |
 | 2 | Modular ETL (extract, transform, validate, reconcile, load) | Verified |
 | 3 | SQLite star schema + reconciliation | Verified |
 | 4 | 10 SQL analysis queries | Verified |
-| 5 | Power BI handoff (semantic model, DAX, validation, report pages) | Semantic model verified; report pages pending |
+| 5 | Power BI handoff (semantic model, DAX, validation, report pages) | Implemented and verified in Desktop |
 | 5A | Interactive HTML/CSS/JavaScript dashboard | Complete and browser-validated |
-| 6 | README, findings, Git/GitHub publish | Not started |
+| 6 | README, findings, Git/GitHub publish | Published and verified |
 
 ## Verified
 - Phase 1 profiling matches the independent reference. Raw rows: orders 99,441
@@ -162,13 +165,11 @@ Planned: powerbi/, root README.md
   (health_beauty 9.33%). Highest late rates among states with 300+ delivered orders: AL 21.4%, MA
   17.4%, SE 15.2%; SP has 4.5% late and 38.33% of revenue. Credit cards carry 78.46% of payment
   value (74.03% of payments); 2,182 delivered orders (5.19% of payments) used 2+ payment types.
-- Phase 5 semantic model: Power BI Desktop model `olist_dashboard.pbix` connected through the
-  local Power BI Authoring MCP server. Seven required relationships are present, including the
-  inactive delivered-date relationship; no direct date-to-items or cohort relationship exists.
-  Five calculated columns and all 38 measures are Ready with no errors. Smoke validation passed
-  for delivered orders (96,478), buyers (93,358), repeat buyers (2,801), category ranking and
-  Pareto shares. `Revenue MoM %` was corrected to explicitly calculate the prior calendar month;
-  it returns blank for 2017-01, 109.5052% for 2017-02, and 53.3574% for 2017-03.
+- Phase 5: `powerbi/olist_dashboard.pbix` has three report pages and a hidden Validation page.
+  The model has seven relationships, five calculated columns, and 44 measures. In Power BI
+  Desktop 2.160.1151.0, all 999 numerical comparisons across V01–V11 and 20 targeted checks
+  passed on the reopened report. The `RepositoryRoot` parameter controls all eight CSV paths
+  and was tested with two folder locations. See `powerbi/VALIDATION.md`.
 - Phase 5A dashboard: `python run_pipeline.py dashboard` exports all ten read-only analysis
   datasets plus overview metrics to `frontend/data/`. It powers three responsive
   views: Overview; Products & categories; and Customers & delivery. The browser validation
@@ -229,17 +230,16 @@ Planned: powerbi/, root README.md
   flags 9 rows.
 - Identify repeat customers by customer_unique_id, not customer_id.
 
-## Pending next steps
-1. Phase 5 (design with the owner first): Power BI handoff: CSV exports from the star database
-   (dimensions and facts), DAX measures, a 3-page build guide (executive overview; product and
-   category performance; customer and delivery insights). The owner builds the .pbix in Power BI
-   Desktop (Windows) later, using the same definitions and star database.
-2. Phase 6: publish the completed README, findings, and dashboard documentation on GitHub after
-   the owner initializes Git. The Mermaid ER diagram is present in docs/star_schema.md.
-3. Optional future work: expand automated tests beyond the dashboard export regression suite to
-   cover ETL, reconciliation, and analysis failure paths.
-4. Initialize Git (postponed by owner), then push to GitHub. data/ is gitignored; the small
-   docs/analysis CSVs and frontend assets can be committed.
+## Published portfolio
+
+The public portfolio is `piyush-jaloniya/olist-ecommerce-analytics` on GitHub. Its README includes
+the web dashboard preview and all three Power BI pages. Commit `68eb957` added the owner's
+higher-resolution Power BI screenshots. The updated PBIX remains local. An earlier PBIX remains
+in Git history.
+
+Optional future work includes additional automated checks for ETL, reconciliation, and analysis
+failure paths. The seven existing tests cover dashboard exports and staging validation and
+recovery.
 
 ## Commands (repo root, Windows PowerShell)
     python -m venv .venv
@@ -249,6 +249,7 @@ Planned: powerbi/, root README.md
     python run_pipeline.py etl
     python run_pipeline.py model
     python run_pipeline.py analyze
+    python run_pipeline.py export
     python run_pipeline.py dashboard
 Run the stages in the order etl, model, analyze: model reads data/processed/olist_staging.sqlite
 and analyze reads data/processed/olist_star.sqlite.
@@ -256,7 +257,6 @@ Dataset: Kaggle "Brazilian E-Commerce Public Dataset by Olist"; put the nine CSV
 data/raw/.
 
 ## Known issues
-- No automated test suite; the pipeline's own checks were negative-tested ad hoc.
 - Money is stored as REAL; compare with ROUND(x, 2). ROUND of an exact tie can round down (see the
   Rounding note in the Analysis section).
 - The star checks prove the star faithfully reflects staging; correctness of the cleaning rules
@@ -268,7 +268,6 @@ data/raw/.
 - ZIP prefixes are read as integers (leading zeros dropped; consistent across tables).
 - The analyze stage does not delete the CSV of a query file that was removed or renamed; delete it
   by hand.
-- Git not initialized.
 
 ## Guidance for the next agent
 Read this file first. Do not redo verified work. Do not mark items verified without
