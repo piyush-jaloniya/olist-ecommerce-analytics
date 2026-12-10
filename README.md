@@ -1,6 +1,8 @@
 # Olist Analytics Pipeline
 
-End-to-end analytics project built on the public Olist Brazilian e-commerce dataset:
+End-to-end analytics project built on the public Olist Brazilian e-commerce dataset.
+
+Orders delivered at least one day late averaged **2.27 out of 5** in customer reviews. Orders delivered on time or early averaged **4.29 out of 5**.
 
 ```text
 Raw Kaggle CSVs
@@ -122,8 +124,6 @@ one setting locates all eight CSVs. Apply the change and refresh. See the
 - 96,478 delivered orders generated R$13,221,498.11 in item-price revenue.
 - January-August 2018 orders grew 135.1% and delivered revenue grew 141.1% versus 2017.
 - Repeat buyers were 2,801 of 93,358 buyers (3.0%).
-- Delivered orders arriving at least one day late averaged a 2.27 review score versus 4.29 for
-  orders delivered on time or early.
 - The top ten categories generated 62.43% of delivered revenue.
 - Credit cards represented 78.46% of delivered payment value.
 
