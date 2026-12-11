@@ -2,7 +2,12 @@
 
 End-to-end analytics project built on the public Olist Brazilian e-commerce dataset.
 
-Orders delivered at least one day late averaged **2.27 out of 5** in customer reviews. Orders delivered on time or early averaged **4.29 out of 5**.
+[Project showcase](https://piyush-jaloniya.github.io/olist-ecommerce-analytics/) · [Screenshot gallery](https://piyush-jaloniya.github.io/olist-ecommerce-analytics/#screenshots) · [Run the dashboard locally](#run-the-dashboard)
+
+Among delivered orders with a review and valid delivery timing, orders that arrived at least
+one day late averaged **2.27 out of 5**. Orders delivered on time or early averaged **4.29 out of 5**.
+The share of one- or two-star reviews was **62.4%** for late orders and **9.3%** for on-time or
+early orders. [Delivery query](sql/analysis/05_delay_vs_review.sql) · [Results](docs/analysis/05_delay_vs_review.csv)
 
 ```text
 Raw Kaggle CSVs
@@ -35,6 +40,10 @@ Validated SQLite star schema
 - Power BI Desktop report with three pages and a reproducible model and DAX handoff.
 
 ## Dashboard previews
+
+The showcase gallery includes the web dashboard and all three Power BI report pages. Use
+**Open original** if full-size zoom clips the left edge of a screenshot. At a 320px viewport,
+the showcase's KPI strip can cause slight horizontal scrolling.
 
 ### Web dashboard
 
@@ -123,7 +132,10 @@ one setting locates all eight CSVs. Apply the change and refresh. See the
 
 - 96,478 delivered orders generated R$13,221,498.11 in item-price revenue.
 - January-August 2018 orders grew 135.1% and delivered revenue grew 141.1% versus 2017.
-- Repeat buyers were 2,801 of 93,358 buyers (3.0%).
+- Repeat buyers were 2,801 of 93,358 buyers (3.0%), based on buyers with at least two delivered
+  orders. This includes additional orders within 24 hours of the first order. The separate cohort
+  analysis measures returns within 30, 90, and 180 days and excludes those first-24-hour orders.
+  [Repeat-buyer query](sql/analysis/06_repeat_rate.sql) · [Cohort query](sql/analysis/07_cohort_retention.sql)
 - The top ten categories generated 62.43% of delivered revenue.
 - Credit cards represented 78.46% of delivered payment value.
 
